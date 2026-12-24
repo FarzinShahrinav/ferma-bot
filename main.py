@@ -934,4 +934,338 @@ async def pyc1(c: types.CallbackQuery, state: FSMContext):
 async def pyc2(m: types.Message, state: FSMContext):
     d = await state.get_data()
     cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('expense', ?, ?, ?)", (f"ЗП ({d['n']})", d['fp'], datetime.now().strftime("%Y-%m-%d")))
-    conn.
+        .conn.commit()
+    await m.answer("✅ Отправлено!", reply_markup=boss_kb)
+    await state.clear()
+    await bot.send_photo(d['u'], m.photo[-1].file_id, caption=f"💳 **ЗП ПЕРЕВЕДЕНА!**\n{d['vd']}", parse_mode="Markdown")
+
+@dp.callback_query(Form.pay_method, F.data == "ph")
+async def pyh(c: types.CallbackQuery, state: FSMContext):
+    d = await state.get_data()
+    cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('expense', ?, ?, ?)", (f"ЗП ({d['n']})", d['fp'], datetime.now().strftime("%Y-%m-%d")))
+    conn.commit()
+    await c.message.answer("✅ Отправлено!", reply_markup=boss_kb)
+    await state.clear()
+    await bot.send_message(d['u'], f"💵 **ЗП НАЛИЧНЫМИ!**\n{d['vd']}", parse_mode="Markdown")
+    await c.answer()
+
+@dp.message(F.text == "🐔 Стадо и Мясо", F.from_user.id == BOSS_ID)
+async def flk(m: types.Message):
+    f, ml, tb, dkg = get_flock_counts()
+    _, _, mp, dl, rd = get_flock_info()
+    cur.execute("SELECT qty FROM stock WHERE item = 'meat_kg'")
+    ms = cur.fetchone()[0]
+    cur.execute("SELECT qty FROM stock WHERE item = 'edible_offal_kg'")
+    os = cur.fetchone()[0]
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="👩 Девочки", callback_data="sf"), InlineKeyboardButton(text="👨 Мальчики", callback_data="sm")], [InlineKeyboardButton(text="🔄 Новая партия", callback_data="rf")]])
+    await m.answer(f"🐔 👩 {f} + 👨 {ml} = **{tb} шт.** ({dkg:.2f} кг/д)\n⏳ {mp} мес. (замена: {rd})\n🥩 Тушки: {ms:.2f} кг | 🫀 Потроха: {os:.2f} кг", reply_markup=kb, parse_mode="Markdown")
+
+@dp.callback_query(F.data == "sf")
+async def sf1(c: types.CallbackQuery, state: FSMContext):
+    await c.message.answer("Девочек:")
+    await state.set_state(Form.edit_females)
+    await c.answer()
+
+@dp.message(Form.edit_females)
+async def sf2(m: types.Message, state: FSMContext):
+    if m.text.isdigit():
+        cur.execute("UPDATE settings SET val = ? WHERE key = 'females_count'", (m.text,))
+        conn.commit()
+        await m.answer("✅", reply_markup=boss_kb)
+        await state.clear()
+
+@dp.callback_query(F.data == "sm")
+async def sm1(c: types.CallbackQuery, state: FSMContext):
+    await c.message.answer("Мальчиков:")
+    await state.set_state(Form.edit_males)
+    await c.answer()
+
+@dp.message(Form.edit_males)
+async def sm2(m: types.Message, state: FSMContext):
+    if m.text.isdigit():
+        cur.execute("UPDATE settings SET val = ? WHERE key = 'males_count'", (m.text,))
+        conn.commit()
+        await m.answer("✅", reply_markup=boss_kb)
+        await state.clear()
+
+@dp.callback_query(F.data == "rf")
+async def rf1(c: types.CallbackQuery, state: FSMContext):
+    await c.message.answer("`сегодня` или `ГГГГ-ММ-ДД`:")
+    await state.set_state(Form.new_flock_date)
+    await c.answer()
+
+@dp.message(Form.new_flock_date)
+async def rf2(m: types.Message, state: FSMContext):
+    d = datetime.now().strftime("%Y-%m-%d") if m.text.lower() == "сегодня" else m.text.strip()
+    try:
+        datetime.strptime(d, "%Y-%m-%d")
+        cur.execute("UPDATE settings SET val = ? WHERE key = 'flock_start_date'", (d,))
+        conn.commit()
+        await m.answer("✅", reply_markup=boss_kb)
+        await state.clear()
+    except ValueError: pass
+
+@dp.message(F.text == "🥩 Продали мясо / потроха", F.from_user.id == BOSS_ID)
+async def smt1(m: types.Message, state: FSMContext):
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🥩 Тушки", callback_data="meat_kg")], [InlineKeyboardButton(text="🫀 Потроха", callback_data="edible_offal_kg")]])
+    await m.answer("Что продали?", reply_markup=kb)
+    await state.set_state(Form.meat_sell_type)
+
+@dp.callback_query(Form.meat_sell_type)
+async def smt2(c: types.CallbackQuery, state: FSMContext):
+    await state.update_data(k=c.data)
+    await c.message.answer("Вес (кг):")
+    await state.set_state(Form.meat_sell_kg)
+    await c.answer()
+
+@dp.message(Form.meat_sell_kg)
+async def smt3(m: types.Message, state: FSMContext):
+    try:
+        await state.update_data(kg=float(m.text.replace(",", ".")))
+        await m.answer("Цена за 1 кг (сомони):")
+        await state.set_state(Form.meat_sell_price)
+    except ValueError: pass
+
+@dp.message(Form.meat_sell_price)
+async def smt4(m: types.Message, state: FSMContext):
+    try:
+        p = float(m.text.replace(",", "."))
+        d = await state.get_data()
+        tot = d['kg'] * p
+        cur.execute("UPDATE stock SET qty = MAX(0, qty - ?) WHERE item = ?", (d['kg'], d['k']))
+        cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('income', 'Продажа мяса', ?, ?)", (tot, datetime.now().strftime("%Y-%m-%d")))
+        conn.commit()
+        await m.answer(f"💰 +{tot:.0f} сомони!", reply_markup=boss_kb)
+        await state.clear()
+    except ValueError: pass
+
+@dp.message(F.text == "🚚 Заказ на доставку", F.from_user.id == BOSS_ID)
+async def dlv1(m: types.Message, state: FSMContext):
+    await m.answer("Адрес доставки:")
+    await state.set_state(Form.ord_addr)
+
+@dp.message(Form.ord_addr)
+async def dlv2(m: types.Message, state: FSMContext):
+    await state.update_data(a=m.text)
+    await m.answer("Сколько лотков?")
+    await state.set_state(Form.ord_trays)
+
+@dp.message(Form.ord_trays)
+async def dlv3(m: types.Message, state: FSMContext):
+    try:
+        await state.update_data(t=float(m.text.replace(",", ".")))
+        await m.answer("Цена за лоток:")
+        await state.set_state(Form.ord_price)
+    except ValueError: pass
+
+@dp.message(Form.ord_price)
+async def dlv4(m: types.Message, state: FSMContext):
+    try:
+        await state.update_data(p=float(m.text.replace(",", ".")))
+        await m.answer("Бонус курьеру (сомони):")
+        await state.set_state(Form.ord_bonus)
+    except ValueError: pass
+
+@dp.message(Form.ord_bonus)
+async def dlv5(m: types.Message, state: FSMContext):
+    try:
+        b = float(m.text.replace(",", "."))
+        d = await state.get_data()
+        cur.execute("INSERT INTO deliveries (address, trays, egg_price, bonus, date) VALUES (?, ?, ?, ?, ?)", (d['a'], d['t'], d['p'], b, datetime.now().strftime("%Y-%m-%d")))
+        did = cur.lastrowid
+        conn.commit()
+        await m.answer(f"📣 Доставка №{did} отправлена!", reply_markup=boss_kb)
+        await state.clear()
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"✅ Взять (+{b:.0f} сом.)", callback_data=f"td_{did}")]])
+        cur.execute("SELECT user_id FROM workers")
+        for (w,) in cur.fetchall():
+            try: await bot.send_message(w, f"🚚 **ДОСТАВКА №{did}**: {d['a']} ({d['t']:.0f} лотков, бонус +{b:.0f})", reply_markup=kb, parse_mode="Markdown")
+            except Exception: pass
+    except ValueError: pass
+
+@dp.callback_query(F.data.startswith("td_"))
+async def td1(c: types.CallbackQuery):
+    did = int(c.data.split("_")[1])
+    cur.execute("SELECT status FROM deliveries WHERE id = ?", (did,))
+    r = cur.fetchone()
+    if r and r[0] == "new":
+        cur.execute("UPDATE deliveries SET worker_id = ?, status = 'in_progress' WHERE id = ?", (c.from_user.id, did))
+        conn.commit()
+        await c.message.edit_text(f"✅ Доставка №{did} твоя!")
+        await bot.send_message(BOSS_ID, f"🚚 **{is_worker(c.from_user.id)}** взял доставку №{did}.")
+    await c.answer()
+
+@dp.message(F.text.in_([TEXTS[l]["btn_deliv"] for l in TEXTS]))
+async def fd1(m: types.Message, state: FSMContext):
+    if is_worker(m.from_user.id):
+        cur.execute("SELECT id, address FROM deliveries WHERE worker_id = ? AND status = 'in_progress'", (m.from_user.id,))
+        rs = cur.fetchall()
+        if rs:
+            await m.answer("\n".join([f"**{r[0]}** — {r[1]}" for r in rs]), parse_mode="Markdown")
+            await state.set_state(Form.deliv_id)
+
+@dp.message(Form.deliv_id)
+async def fd2(m: types.Message, state: FSMContext):
+    if m.text.isdigit():
+        cur.execute("SELECT trays, egg_price, bonus FROM deliveries WHERE id = ? AND worker_id = ? AND status = 'in_progress'", (int(m.text), m.from_user.id))
+        r = cur.fetchone()
+        if r:
+            await state.update_data(did=int(m.text), tr=r[0], pr=r[1], bn=r[2])
+            await m.answer("📍 Геолокация у магазина:", reply_markup=get_geo_kb(m.from_user.id))
+            await state.set_state(Form.deliv_geo)
+
+@dp.message(Form.deliv_geo, F.location)
+async def fd3(m: types.Message, state: FSMContext):
+    await m.forward(BOSS_ID)
+    await m.answer("🎥 Кружочек у вывески магазина:", reply_markup=types.ReplyKeyboardRemove())
+    await state.set_state(Form.deliv_circle)
+
+@dp.message(Form.deliv_circle, F.video_note)
+async def fd4(m: types.Message, state: FSMContext):
+    await m.forward(BOSS_ID)
+    await m.answer("📸 Фото накладной:")
+    await state.set_state(Form.deliv_invoice)
+
+@dp.message(Form.deliv_invoice, F.photo)
+async def fd5(m: types.Message, state: FSMContext):
+    d = await state.get_data()
+    uid = m.from_user.id
+    inc = d['tr'] * d['pr']
+    cur.execute("UPDATE deliveries SET status = 'done' WHERE id = ?", (d['did'],))
+    cur.execute("UPDATE stock SET qty = qty - ? WHERE item = 'eggs_trays'", (d['tr'],))
+    cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('income', ?, ?, ?)", (f"Доставка №{d['did']}", inc, datetime.now().strftime("%Y-%m-%d")))
+    conn.commit()
+    await m.answer(f"✅ +{d['bn']:.0f} сомони!", reply_markup=get_worker_kb(uid))
+    await state.clear()
+    await bot.send_photo(BOSS_ID, m.photo[-1].file_id, caption=f"🏁 **ДОСТАВКА №{d['did']}** ({is_worker(uid)}): +{inc:.0f} сомони", parse_mode="Markdown")
+
+@dp.message(F.text == "🌾 Купили корм (мешки)", F.from_user.id == BOSS_ID)
+async def fb1(m: types.Message, state: FSMContext):
+    await m.answer("Сколько мешков (по 40 кг)?")
+    await state.set_state(Form.feed_bags)
+
+@dp.message(Form.feed_bags)
+async def fb2(m: types.Message, state: FSMContext):
+    if m.text.isdigit():
+        await state.update_data(b=int(m.text))
+        await m.answer("Сумма в сомони?")
+        await state.set_state(Form.feed_cost)
+
+@dp.message(Form.feed_cost)
+async def fb3(m: types.Message, state: FSMContext):
+    try:
+        c = float(m.text.replace(",", "."))
+        d = await state.get_data()
+        cur.execute("UPDATE stock SET qty = qty + ? WHERE item = 'full_bags'", (d['b'],))
+        cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('expense', ?, ?, ?)", (f"Корм ({d['b']} меш.)", c, datetime.now().strftime("%Y-%m-%d")))
+        conn.commit()
+        await m.answer("✅", reply_markup=boss_kb)
+        await state.clear()
+    except ValueError: pass
+
+@dp.message(F.text == "💰 Прямая продажа яиц", F.from_user.id == BOSS_ID)
+async def sl1(m: types.Message, state: FSMContext):
+    await m.answer("Сколько лотков?")
+    await state.set_state(Form.sale_trays)
+
+@dp.message(Form.sale_trays)
+async def sl2(m: types.Message, state: FSMContext):
+    try:
+        await state.update_data(t=float(m.text.replace(",", ".")))
+        await m.answer("Цена за лоток:")
+        await state.set_state(Form.sale_price)
+    except ValueError: pass
+
+@dp.message(Form.sale_price)
+async def sl3(m: types.Message, state: FSMContext):
+    try:
+        p = float(m.text.replace(",", "."))
+        d = await state.get_data()
+        tot = d['t'] * p
+        cur.execute("UPDATE stock SET qty = qty - ? WHERE item = 'eggs_trays'", (d['t'],))
+        cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('income', 'Продажа яиц', ?, ?)", (tot, datetime.now().strftime("%Y-%m-%d")))
+        conn.commit()
+        await m.answer(f"💰 +{tot:.0f} сомони!", reply_markup=boss_kb)
+        await state.clear()
+    except ValueError: pass
+
+@dp.message(F.text == "💸 Прочий расход", F.from_user.id == BOSS_ID)
+async def ex1(m: types.Message, state: FSMContext):
+    await m.answer("На что расход?")
+    await state.set_state(Form.exp_cat)
+
+@dp.message(Form.exp_cat)
+async def ex2(m: types.Message, state: FSMContext):
+    await state.update_data(c=m.text)
+    await m.answer("Сумма:")
+    await state.set_state(Form.exp_amount)
+
+@dp.message(Form.exp_amount)
+async def ex3(m: types.Message, state: FSMContext):
+    try:
+        a = float(m.text.replace(",", "."))
+        d = await state.get_data()
+        cur.execute("INSERT INTO finance (type, category, amount, date) VALUES ('expense', ?, ?, ?)", (d['c'], a, datetime.now().strftime("%Y-%m-%d")))
+        conn.commit()
+        await m.answer("✅", reply_markup=boss_kb)
+        await state.clear()
+    except ValueError: pass
+
+def generate_boss_report():
+    f, ml, tb, dkg = get_flock_counts()
+    _, _, mp, _, rd = get_flock_info()
+    cur.execute("SELECT qty FROM stock WHERE item = 'eggs_trays'")
+    eg = cur.fetchone()[0]
+    cur.execute("SELECT qty FROM stock WHERE item = 'full_bags'")
+    fb = int(cur.fetchone()[0])
+    cur.execute("SELECT qty FROM stock WHERE item = 'empty_bags'")
+    eb = int(cur.fetchone()[0])
+    cur.execute("SELECT qty FROM stock WHERE item = 'meat_kg'")
+    ms = cur.fetchone()[0]
+    cur.execute("SELECT qty FROM stock WHERE item = 'edible_offal_kg'")
+    os = cur.fetchone()[0]
+    mpr = datetime.now().strftime("%Y-%m")
+    cur.execute("SELECT SUM(amount) FROM finance WHERE type = 'income' AND date LIKE ?", (f"{mpr}%",))
+    inc = cur.fetchone()[0] or 0
+    cur.execute("SELECT SUM(amount) FROM finance WHERE type = 'expense' AND date LIKE ?", (f"{mpr}%",))
+    exp = cur.fetchone()[0] or 0
+    df = int((fb * BAG_WEIGHT_KG) / dkg) if dkg > 0 else 0
+    return f"📊 **ОТЧЕТ ШЕФА ({datetime.now().strftime('%d.%m.%Y')})**\n🐔 👩 {f} + 👨 {ml} = **{tb} шт.** ({dkg:.2f} кг/д | замена: {rd})\n📦 Лотки: **{eg:.0f}** | Тушки: **{ms:.2f} кг** | Потроха: **{os:.2f} кг**\n🌾 Мешки: **{fb} полных** ({df} дн.) | **{eb} пустых**\n💵 Выручка: +{inc:.0f} | Расходы: -{exp:.0f} | **Касса: {inc - exp:.0f} сомони**"
+
+@dp.message(F.text == "📊 Полный Отчет: Деньги, Стадо и Склад", F.from_user.id == BOSS_ID)
+async def srep(m: types.Message):
+    await m.answer(generate_boss_report(), parse_mode="Markdown")
+
+async def bg():
+    now = datetime.now()
+    cur.execute("SELECT id, worker_id, last_activity FROM shifts WHERE status = 'open' AND warned = 0")
+    for s in cur.fetchall():
+        if now - datetime.strptime(s[2], "%Y-%m-%d %H:%M:%S") > timedelta(minutes=IDLE_LIMIT_MIN):
+            cur.execute("UPDATE shifts SET warned = 1 WHERE id = ?", (s[0],))
+            conn.commit()
+            try:
+                await bot.send_message(s[1], TEXTS[get_worker_lang(s[1])]["idle_warn"])
+                await bot.send_message(BOSS_ID, f"💤 **ПРОСТОЙ:** {is_worker(s[1])}")
+            except Exception: pass
+    cur.execute("SELECT id, worker_id, deadline FROM spot_checks WHERE status = 'pending'")
+    for sc in cur.fetchall():
+        if now > datetime.strptime(sc[2], "%Y-%m-%d %H:%M:%S"):
+            cur.execute("UPDATE spot_checks SET status = 'failed' WHERE id = ?", (sc[0],))
+            _, nt = handle_minor_violation(sc[1], "Провалил 5-мин проверку")
+            try:
+                await bot.send_message(sc[1], nt)
+                await bot.send_message(BOSS_ID, f"🚨 **ПРОВЕРКА ПРОВАЛЕНА ({is_worker(sc[1])}):** {nt}")
+            except Exception: pass
+
+async def dauto():
+    try: await bot.send_message(BOSS_ID, "🌙 **ВЕЧЕРНИЙ ОТЧЕТ:**\n" + generate_boss_report(), parse_mode="Markdown")
+    except Exception: pass
+
+async def main():
+    scheduler.add_job(bg, "interval", minutes=1)
+    scheduler.add_job(dauto, "cron", hour=20, minute=0)
+    scheduler.start()
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
