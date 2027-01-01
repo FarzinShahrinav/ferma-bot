@@ -12,7 +12,7 @@ from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMar
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 # ================= НАСТРОЙКИ БОССА =================
-"BOT_TOKEN = 9204333640:AAFj7IWnhHcB3l05RYkl_Dpw6HdvXRjg2fc"
+BOT_TOKEN =  "9204333640:AAFj7IWnhHcB3l05RYkl_Dpw6HdvXRjg2fc"
 BOSS_ID = 8229734331
 FARM_LAT = 38.536828
 FARM_LON = 68.339314
